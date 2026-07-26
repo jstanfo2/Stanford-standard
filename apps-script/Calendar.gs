@@ -1,11 +1,15 @@
 /**
- * Reminders — sourced from the existing Google Calendar / Google Tasks
- * integration (the same calendars already used for the kids' sports schedules
- * and household reminders). No separate reminder store.
+ * Section 3 — Calendar.
+ *
+ * Reminder details come from the existing Google Calendar / Google Tasks
+ * integration — the same calendars already used for the kids' sports schedules
+ * and household reminders. No separate reminder store is introduced.
  *
  * Google's standalone Reminders product was folded into Google Tasks, so
  * "reminders" here means: timed + all-day calendar events across the
  * configured calendars, plus Tasks items due in the window.
+ *
+ * The Fitness section reuses these same items rather than re-reading Calendar.
  */
 
 /**
@@ -13,15 +17,15 @@
  *   `items` is structured; `lines` preserves the original string[] shape the
  *   viewer/email previously consumed.
  */
-function getReminders_() {
+function getCalendar_() {
   const start = today_();
-  const end = addDays_(start, Math.max(1, CONFIG.REMINDERS.DAYS_AHEAD));
+  const end = addDays_(start, Math.max(1, CONFIG.CALENDAR.DAYS_AHEAD));
 
   let items = [];
-  items = items.concat(calendarReminders_(start, end));
+  items = items.concat(calendarEvents_(start, end));
 
-  if (CONFIG.REMINDERS.INCLUDE_TASKS) {
-    items = items.concat(taskReminders_(start, end));
+  if (CONFIG.CALENDAR.INCLUDE_TASKS) {
+    items = items.concat(taskItems_(start, end));
   }
 
   items.sort(function (a, b) {
@@ -29,7 +33,7 @@ function getReminders_() {
     return a.sort_key < b.sort_key ? -1 : 1;
   });
 
-  items = dedupeReminders_(items).slice(0, CONFIG.REMINDERS.MAX_ITEMS);
+  items = dedupeItems_(items).slice(0, CONFIG.CALENDAR.MAX_ITEMS);
 
   return {
     items: items,
@@ -44,11 +48,11 @@ function getReminders_() {
  * Calendar
  * ---------------------------------------------------------------- */
 
-function calendarReminders_(start, end) {
+function calendarEvents_(start, end) {
   const out = [];
   const todayStr = fmtDate_(start, 'yyyy-MM-dd');
 
-  CONFIG.REMINDERS.CALENDAR_IDS.forEach(function (id) {
+  CONFIG.CALENDAR.CALENDAR_IDS.forEach(function (id) {
     let cal;
     try {
       cal = (id === 'primary')
@@ -78,7 +82,7 @@ function calendarReminders_(start, end) {
 
       if (allDay) {
         const spanDays = Math.round((e.getTime() - s.getTime()) / 86400000);
-        if (spanDays > CONFIG.REMINDERS.MAX_ALL_DAY_SPAN_DAYS) return;
+        if (spanDays > CONFIG.CALENDAR.MAX_ALL_DAY_SPAN_DAYS) return;
       }
 
       const dayStr = fmtDate_(s, 'yyyy-MM-dd');
@@ -112,7 +116,7 @@ function calendarReminders_(start, end) {
  * If it isn't enabled we skip silently rather than breaking the build.
  * ---------------------------------------------------------------- */
 
-function taskReminders_(start, end) {
+function taskItems_(start, end) {
   if (typeof Tasks === 'undefined' || !Tasks.Tasklists) {
     Logger.log('Tasks advanced service not enabled; skipping task reminders.');
     return [];
@@ -159,7 +163,7 @@ function taskReminders_(start, end) {
 }
 
 /** Same event on two shared calendars shows up twice; collapse those. */
-function dedupeReminders_(items) {
+function dedupeItems_(items) {
   const seen = {};
   return items.filter(function (i) {
     const k = (i.title || '').toLowerCase() + '|' + i.sort_key;

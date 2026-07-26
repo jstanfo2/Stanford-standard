@@ -31,7 +31,7 @@ function previewPayload() {
 }
 
 /* ---------------------------------------------------------------- *
- * Assembly
+ * Assembly — the nine-section format, in CONFIG.SECTIONS order
  * ---------------------------------------------------------------- */
 
 function buildPayload_() {
@@ -49,9 +49,12 @@ function buildPayload_() {
     }
   }
 
+  // Fetched first because later sections read from them.
+  const weather = section('weather', getWeather_,
+    { location: '', current: null, daily: [], hourly: [], source: 'unavailable' });
+  const calendar = section('calendar', getCalendar_, { items: [], lines: [] });
   const stocks = section('stocks', getStockWatch_, []);
   const crypto = section('crypto', getCryptoWatch_, []);
-  const reminders = section('reminders', getReminders_, { items: [], lines: [] });
   const hack = section('life_hack', getLifeHack_, null);
 
   return {
@@ -59,42 +62,54 @@ function buildPayload_() {
     date: fmtDate_(now, 'EEEE, MMMM d, yyyy'),
     generated_at: now.toISOString(),
     timezone: CONFIG.TIMEZONE,
+    section_order: CONFIG.SECTIONS,
+    layout: CONFIG.LAYOUT,
 
-    // --- existing sections ---------------------------------------
-    verse: section('verse', getVerse_, { ref: '', text: '', url: '' }),
-    business_news: section('business_news', getBusinessNews_, []),
-    pe_tax_big4: section('pe_tax_big4', getPeTaxBig4News_, []),
+    // --- 1. Devotional (NKJV) -------------------------------------
+    devotional: section('devotional', getDevotional_,
+      { ref: '', text: '', translation: CONFIG.DEVOTIONAL.VERSION_LABEL, url: '' }),
 
-    // --- 8. weather: current + 7-day ------------------------------
-    weather: section('weather', getWeather_, { location: '', current: null, daily: [] }),
+    // --- 2. Weather / commute -------------------------------------
+    weather: weather,
+    commute: section('commute', function () { return getCommute_(weather); },
+      { enabled: false, skipped: 'error' }),
 
-    // --- 1 & 3. stocks + watchlist movers -------------------------
-    stock_watch: stocks,
-    stock_movers_24h: getStockMovers_(stocks),
+    // --- 3. Calendar ----------------------------------------------
+    calendar: calendar.items,
+    calendar_lines: calendar.lines,
 
-    // --- 2 & 3. crypto + watchlist movers -------------------------
-    crypto_watch: crypto,
-    crypto_movers_24h: getCryptoMovers_(crypto),
+    // --- 4. News --------------------------------------------------
+    news: section('news', getNews_, []),
 
-    // --- 4. sports ------------------------------------------------
+    // --- 5. Sports ------------------------------------------------
     sports: {
-      pga_top10: section('pga', getPgaTop10_, []),
+      pga_top10: CONFIG.SPORTS.SHOW_PGA ? section('pga', getPgaTop10_, []) : [],
       headlines: section('sports_headlines', getGeneralSportsHeadlines_, []),
       team_headlines: section('team_headlines', getTeamHeadlines_, [])
     },
 
-    // --- 5. reminders (Calendar / Tasks) --------------------------
-    reminders: reminders.lines,          // back-compat: string[]
-    reminders_detail: reminders.items,   // structured
-
-    // --- 6. life hack (weekly) ------------------------------------
-    life_hack: hack ? hack.tip : '',     // back-compat: plain string
-    life_hack_detail: hack,
-
-    // --- 7. motivation --------------------------------------------
-    motivation: {
-      quote: section('motivation', getMotivationQuote_, null)
+    // --- 6. Stocks (+ watchlist movers) ---------------------------
+    stocks: {
+      watch: stocks,
+      movers_24h: getStockMovers_(stocks)
     },
+
+    // --- 7. Crypto (+ watchlist movers) ---------------------------
+    crypto: {
+      watch: crypto,
+      movers_24h: getCryptoMovers_(crypto)
+    },
+
+    // --- 8. AI / tech ---------------------------------------------
+    ai_tech: section('ai_tech', getAiTechNews_, []),
+
+    // --- 9. Fitness -----------------------------------------------
+    fitness: section('fitness', function () { return getFitness_(calendar.items); },
+      { today: null, tomorrow: null, scheduled: [], plan_only: true }),
+
+    // --- standing blocks ------------------------------------------
+    life_hack: hack,
+    motivation: section('motivation', getMotivationQuote_, null),
 
     errors: errors
   };
