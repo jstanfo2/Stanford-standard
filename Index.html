@@ -10,6 +10,7 @@
   .card{background:#fff;border:1px solid #e6e6e6;border-radius:10px;padding:16px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.04)}
   h1{font-size:22px;margin:0 0 10px}
   h2{font-size:18px;margin:0 0 8px}
+  h3{font-size:15px;margin:14px 0 6px}
   p{margin:6px 0}
   ul{margin:6px 0 0 18px}
   table{width:100%;border-collapse:collapse;margin-top:6px;font-size:14px}
@@ -17,6 +18,34 @@
   th{background:#f6f8fa;text-align:left}
   .right{text-align:right}
   .muted{color:#666;font-size:13px}
+  .up{color:#15803d}
+  .down{color:#b91c1c}
+  .flat{color:#666}
+  a{color:#1a56db;text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  /* Biggest movers */
+  .movers{display:flex;gap:16px;flex-wrap:wrap;margin-top:4px}
+  .movers > div{flex:1 1 200px;min-width:180px}
+  .movers ul{list-style:none;margin:4px 0 0;padding:0}
+  .movers li{padding:3px 0;font-size:14px}
+  .movers .sym{font-weight:600}
+
+  /* 7-day forecast — all seven visible without scrolling, phone included */
+  .fc{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:10px}
+  .fc > div{min-width:0;text-align:center;border:1px solid #eee;border-radius:8px;padding:8px 2px;background:#fcfcfd}
+  .fc .d{font-size:11px;color:#666}
+  .fc .i{font-size:20px;line-height:1.4}
+  .fc .hi{font-size:13px;font-weight:600}
+  .fc .lo{font-size:12px;color:#666}
+  .fc .pop{font-size:10px;color:#2b6cb0}
+  .now{font-size:15px}
+  .now .big{font-size:22px;font-weight:600}
+
+  /* Motivation */
+  blockquote{margin:6px 0;padding-left:12px;border-left:3px solid #e6e6e6;font-style:italic;color:#222}
+
+  .err{background:#fff6f6;border-color:#f3c9c9}
 </style>
 </head>
 <body>
@@ -25,15 +54,30 @@
 
   <div class="card" id="verse"></div>
 
+  <div class="card" id="motivation-card" hidden>
+    <h2>🔥 Motivation</h2>
+    <div id="motivation"></div>
+  </div>
+
+  <div class="card" id="weather-card" hidden>
+    <h2>🌤️ Weather — 7 Day</h2>
+    <div class="now" id="weather-now"></div>
+    <div class="fc" id="weather-days"></div>
+    <p class="muted" id="weather-note"></p>
+  </div>
+
   <div class="card"><h2>📈 Top Business</h2><ul id="biz"></ul></div>
 
   <div class="card"><h2>🏢 PE / Partnership Tax / Big Four</h2><ul id="petax"></ul></div>
 
   <div class="card">
-    <h2>⛳ PGA TOUR — Top 10</h2>
-    <table><thead><tr><th>Pos</th><th>Player</th><th>Score</th><th>Thru</th></tr></thead>
-      <tbody id="pga"></tbody>
+    <h2>📊 Stock Watch (Price · 24h)</h2>
+    <table>
+      <thead><tr><th>Ticker</th><th class="right">Price</th><th class="right">Change</th><th class="right">24h</th></tr></thead>
+      <tbody id="stocks"></tbody>
     </table>
+    <h3>🚀 Biggest Movers (24h)</h3>
+    <div class="movers" id="stock-movers"></div>
   </div>
 
   <div class="card">
@@ -42,12 +86,31 @@
       <thead><tr><th>Coin</th><th class="right">Price</th><th class="right">1h</th><th class="right">24h</th></tr></thead>
       <tbody id="crypto"></tbody>
     </table>
-    <h2 style="margin-top:14px">🚀 Top Movers (24h)</h2>
-    <ul id="movers"></ul>
+    <h3>🚀 Biggest Movers (24h)</h3>
+    <div class="movers" id="crypto-movers"></div>
+  </div>
+
+  <div class="card">
+    <h2>⛳ PGA TOUR — Top 10</h2>
+    <table><thead><tr><th>Pos</th><th>Player</th><th>Score</th><th>Thru</th></tr></thead>
+      <tbody id="pga"></tbody>
+    </table>
+    <div id="team-headlines"></div>
+    <div id="general-headlines"></div>
   </div>
 
   <div class="card"><h2>🗓️ Reminders</h2><ul id="reminders"></ul></div>
-  <div class="card"><h2>🛠️ Life Hack</h2><p id="hack"></p></div>
+
+  <div class="card">
+    <h2>🛠️ Life Hack of the Week</h2>
+    <p class="muted" id="hack-week"></p>
+    <p id="hack"></p>
+    <p class="muted" id="hack-why"></p>
+  </div>
+
+  <div class="card err" id="errors-card" hidden>
+    <h2>⚠️ Feed issues</h2><ul id="errors"></ul>
+  </div>
 
   <p class="muted">Loads from your private daily JSON. Add this page to your iPhone Home Screen for one-tap access.</p>
 </div>
@@ -55,36 +118,133 @@
 <script>
 (async function(){
   const DATA_URL = '%%DATA_JSON_URL%%'; // <-- replace in Step 3
+
+  const el   = id => document.getElementById(id);
+  const setH = (id, html) => { const n = el(id); if (n) n.innerHTML = html; };
+  const esc  = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  const cls  = n => n === null || n === undefined ? 'flat' : (n >= 0 ? 'up' : 'down');
+  const pct  = n => n === null || n === undefined || isNaN(n) ? '—' : (n >= 0 ? '+' : '') + Number(n).toFixed(2) + '%';
+  const sign = n => n === null || n === undefined || isNaN(n) ? '—' : (n >= 0 ? '+' : '') + Number(n).toFixed(2);
+  const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+
+  // A movers column: heading + list of {symbol, pct}
+  function moversList(title, rows, field){
+    if(!rows || !rows.length) return '';
+    const arrow = title.toLowerCase().includes('gain') ? '▲' : '▼';
+    const items = rows.map(r => `<li>${arrow} <span class="sym">${link(r.chart_url, r.symbol)}</span>
+      <span class="${cls(r[field])}">${pct(r[field])}</span></li>`).join('');
+    return `<div><div class="muted">${esc(title)}</div><ul>${items}</ul></div>`;
+  }
+
+  function renderMovers(targetId, movers, field){
+    if(!movers){ setH(targetId, '<p class="muted">No data.</p>'); return; }
+    const html = moversList('Top gainers', movers.gainers, field)
+               + moversList('Top losers',  movers.losers,  field);
+    setH(targetId, html || '<p class="muted">Watchlist was flat — no standout movers.</p>');
+  }
+
   try{
     const res = await fetch(DATA_URL, {cache:'no-store'});
     const d = await res.json();
 
-    const setHTML = (id, html) => document.getElementById(id).innerHTML = html;
+    el('date').textContent = `Stanford Standard — ${d.date || ''}`;
 
-    document.getElementById('date').textContent = `Stanford Standard — ${d.date || ''}`;
+    /* ---- Verse ---- */
+    setH('verse', `<h2>📖 Verse</h2><p><strong>${esc(d.verse?.ref)}</strong> — ${esc(d.verse?.text)}</p>`);
 
-    setHTML('verse', `<h2>📖 Verse</h2><p><strong>${d.verse?.ref||''}</strong> — ${d.verse?.text||''}</p>`);
+    /* ---- Motivation quote ---- */
+    const q = d.motivation?.quote;
+    if(q?.text){
+      el('motivation-card').hidden = false;
+      setH('motivation', `<blockquote>“${esc(q.text)}”</blockquote>
+        <p class="muted">— ${esc(q.author || 'Unknown')}${q.source && q.source !== 'local' ? ' · ' + esc(q.source) : ''}</p>`);
+    }
 
-    setHTML('biz', (d.business_news||[]).map(x=>`<li><a href="${x.url}" target="_blank" rel="noopener">${x.title}</a></li>`).join(''));
-    setHTML('petax', (d.pe_tax_big4||[]).map(x=>`<li><a href="${x.url}" target="_blank" rel="noopener">${x.title}</a></li>`).join(''));
+    /* ---- Weather: current + 7 day ---- */
+    const w = d.weather;
+    if(w && w.daily?.length){
+      el('weather-card').hidden = false;
+      const u = w.unit_symbol || '°F';
+      if(w.current){
+        setH('weather-now', `${esc(w.current.emoji)} <span class="big">${esc(w.current.temp)}${u}</span>
+          ${esc(w.current.summary)} · feels like ${esc(w.current.feels_like)}${u}
+          <span class="muted">${esc(w.location || '')}</span>`);
+      }
+      setH('weather-days', w.daily.map(day => `<div>
+          <div class="d">${esc(day.label)}</div>
+          <div class="i">${esc(day.emoji)}</div>
+          <div class="hi">${esc(day.high)}°</div>
+          <div class="lo">${esc(day.low)}°</div>
+          ${day.pop !== null && day.pop !== undefined ? `<div class="pop">${esc(day.pop)}%</div>` : ''}
+        </div>`).join(''));
+      const alerts = (w.alerts || []).map(a => a.event).filter(Boolean).join(' · ');
+      setH('weather-note', alerts ? `⚠️ ${esc(alerts)}` : '');
+    }
 
-    const pga = (d.sports?.pga_top10||[]).map(r=>`<tr><td>${r.pos}</td><td>${r.player}</td><td>${r.score}</td><td>${r.thru}</td></tr>`).join('');
-    setHTML('pga', pga || `<tr><td colspan="4">No tournament data.</td></tr>`);
+    /* ---- News ---- */
+    const linkList = arr => (arr || []).map(x =>
+      `<li>${link(x.url, x.title)}${x.source ? ` <span class="muted">${esc(x.source)}</span>` : ''}</li>`).join('');
+    setH('biz',   linkList(d.business_news) || '<li class="muted">No stories.</li>');
+    setH('petax', linkList(d.pe_tax_big4)   || '<li class="muted">No stories.</li>');
 
-    const crypto = (d.crypto_watch||[]).map(c=>`<tr>
-      <td><a href="${c.chart_url}" target="_blank" rel="noopener">${c.symbol}</a></td>
-      <td class="right">${c.price}</td>
-      <td class="right">${c.chg_1h}%</td>
-      <td class="right">${c.chg_24h}%</td>
-    </tr>`).join('');
-    setHTML('crypto', crypto);
+    /* ---- Stocks ---- */
+    setH('stocks', (d.stock_watch || []).map(s => `<tr>
+      <td>${link(s.chart_url, s.symbol)}</td>
+      <td class="right">${esc(s.price_display ?? '—')}</td>
+      <td class="right ${cls(s.change)}">${sign(s.change)}</td>
+      <td class="right ${cls(s.chg_pct)}">${pct(s.chg_pct)}</td>
+    </tr>`).join('') || '<tr><td colspan="4" class="muted">No quotes.</td></tr>');
+    renderMovers('stock-movers', d.stock_movers_24h, 'chg_pct');
 
-    setHTML('movers', (d.crypto_movers_24h||[]).map(m=>`<li><a href="${m.url}" target="_blank" rel="noopener">${m.symbol}</a> — ${m.chg_24h}%</li>`).join(''));
+    /* ---- Crypto ---- */
+    setH('crypto', (d.crypto_watch || []).map(c => `<tr>
+      <td>${link(c.chart_url, c.symbol)}</td>
+      <td class="right">${esc(c.price_display ?? '—')}</td>
+      <td class="right ${cls(c.chg_1h)}">${pct(c.chg_1h)}</td>
+      <td class="right ${cls(c.chg_24h)}">${pct(c.chg_24h)}</td>
+    </tr>`).join('') || '<tr><td colspan="4" class="muted">No quotes.</td></tr>');
+    renderMovers('crypto-movers', d.crypto_movers_24h, 'chg_24h');
 
-    setHTML('reminders', (d.reminders||[]).map(x=>`<li>${x}</li>`).join(''));
-    document.getElementById('hack').textContent = d.life_hack || '';
+    /* ---- Sports ---- */
+    const pga = (d.sports?.pga_top10 || []).map(r =>
+      `<tr><td>${esc(r.pos)}</td><td>${esc(r.player)}</td><td>${esc(r.score)}</td><td>${esc(r.thru)}</td></tr>`).join('');
+    setH('pga', pga || '<tr><td colspan="4" class="muted">No tournament data.</td></tr>');
+
+    setH('team-headlines', (d.sports?.team_headlines || [])
+      .filter(t => t.headlines?.length)
+      .map(t => `<h3>${esc(t.label)} <span class="muted">${esc(t.league)}</span></h3>
+        <ul>${t.headlines.map(h => `<li>${link(h.url, h.title)}</li>`).join('')}</ul>`).join(''));
+
+    const gen = d.sports?.headlines || [];
+    setH('general-headlines', gen.length
+      ? `<h3>Around the Leagues</h3><ul>${gen.map(h =>
+          `<li>${link(h.url, h.title)}${h.league ? ` <span class="muted">${esc(h.league)}</span>` : ''}</li>`).join('')}</ul>`
+      : '');
+
+    /* ---- Reminders (Calendar / Tasks) ---- */
+    const detail = d.reminders_detail || [];
+    setH('reminders', detail.length
+      ? detail.map(r => `<li><strong>${esc(r.when)}</strong> — ${esc(r.title)}
+          ${r.location ? `<span class="muted">(${esc(r.location)})</span>` : ''}</li>`).join('')
+      : ((d.reminders || []).map(r => `<li>${esc(r)}</li>`).join('') || '<li class="muted">Nothing on the calendar.</li>'));
+
+    /* ---- Life hack (weekly) ---- */
+    const lh = d.life_hack_detail;
+    el('hack-week').textContent = lh ? [lh.week_of, lh.theme].filter(Boolean).join(' · ') : '';
+    setH('hack', lh?.title
+      ? `<strong>${esc(lh.title)}</strong><br>${esc(lh.tip)}`
+      : esc(d.life_hack || ''));
+    el('hack-why').textContent = lh?.why || '';
+
+    /* ---- Feed issues ---- */
+    if(d.errors?.length){
+      el('errors-card').hidden = false;
+      setH('errors', d.errors.map(e => `<li class="muted">${esc(e)}</li>`).join(''));
+    }
   }catch(e){
-    document.body.insertAdjacentHTML('beforeend', `<p style="color:#b00;padding:12px">Error loading data.json: ${e}</p>`);
+    document.body.insertAdjacentHTML('beforeend',
+      `<p style="color:#b00;padding:12px">Error loading data.json: ${esc(e)}</p>`);
   }
 })();
 </script>
